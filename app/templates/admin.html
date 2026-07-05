@@ -1,0 +1,491 @@
+{% extends "base.html" %}
+
+{% block layout %}
+<!-- Sidebar -->
+<div class="sidebar">
+    <div class="sidebar-logo">my<span style="color: var(--primary);">LLM</span>Api</div>
+    <nav class="sidebar-nav">
+        <a href="#providers" class="active" data-section="providers">
+            <span class="dot"></span> Providers
+        </a>
+        <a href="#accounts" data-section="accounts">
+            <span class="dot"></span> Accounts
+        </a>
+        <a href="#routes" data-section="routes">
+            <span class="dot"></span> Routes
+        </a>
+    </nav>
+    <div class="sidebar-logout">
+        <a href="/admin/logout">→ Logout</a>
+    </div>
+</div>
+
+<!-- Main Content -->
+<div class="main-content">
+
+    <!-- ===== PROVIDERS SECTION ===== -->
+    <div id="providers-section" class="section active">
+        <h1 class="page-title">Providers</h1>
+
+        <div class="card">
+            <form id="form-provider" onsubmit="createProvider(event)" class="form-row" style="margin-bottom: 0;">
+                <div class="form-group">
+                    <label>Provider Name</label>
+                    <input type="text" id="prov-name" placeholder="e.g. OpenRouter" required>
+                </div>
+                <div class="form-group">
+                    <label>Base URL</label>
+                    <input type="url" id="prov-url" placeholder="e.g. https://openrouter.ai/api/v1" required>
+                </div>
+                <button type="submit" class="btn btn-primary">Add Provider</button>
+            </form>
+        </div>
+
+        {% if providers %}
+        <div class="table-card">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Name</th>
+                        <th>Base URL</th>
+                        <th style="width: 140px;">Actions</th>
+                    </tr>
+                </thead>
+                <tbody id="providers-tbody">
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <p style="color: var(--muted-soft); font-size: 14px; padding: var(--spacing-lg) 0;">No providers yet. Add your first provider above.</p>
+        {% endif %}
+    </div>
+
+    <!-- ===== ACCOUNTS SECTION ===== -->
+    <div id="accounts-section" class="section">
+        <h1 class="page-title">Accounts</h1>
+
+        <div class="card">
+            <form id="form-account" onsubmit="createAccount(event)" class="form-row" style="margin-bottom: 0;">
+                <div class="form-group">
+                    <label>Account Name</label>
+                    <input type="text" id="acc-name" placeholder="e.g. Account 3" required>
+                </div>
+                <div class="form-group">
+                    <label>Proxy URL (optional)</label>
+                    <input type="text" id="acc-proxy" placeholder="e.g. http://user:pass@proxy:8080">
+                </div>
+                <button type="submit" class="btn btn-primary">Add Account</button>
+            </form>
+        </div>
+
+        <div id="accounts-list"></div>
+    </div>
+
+    <!-- ===== ROUTES SECTION ===== -->
+    <div id="routes-section" class="section">
+        <h1 class="page-title">Routes <span style="font-size: 14px; font-weight: 400; color: var(--muted);">(Access Keys)</span></h1>
+
+        <p class="hint">Generate API keys that clients use to access the proxy. Each key routes to a specific Account → Provider combination.</p>
+
+        <div class="card">
+            <form id="form-ak" onsubmit="createAccessKey(event)" class="form-row" style="margin-bottom: 0;">
+                <div class="form-group">
+                    <label>Key Name</label>
+                    <input type="text" id="ak-name" placeholder="e.g. Client App 1" required>
+                </div>
+                <div class="form-group">
+                    <label>Account → Provider</label>
+                    <select id="ak-ap" required>
+                        <option value="">Select Account → Provider...</option>
+                    </select>
+                </div>
+                <button type="submit" class="btn btn-primary">Generate Key</button>
+            </form>
+        </div>
+
+        <div id="routes-table-container"></div>
+    </div>
+</div>
+
+<!-- ===== EDIT PROVIDER MODAL ===== -->
+<div class="modal-overlay" id="edit-provider-modal">
+    <div class="modal">
+        <h2>Edit Provider</h2>
+        <input type="hidden" id="edit-prov-id">
+        <div class="form-group">
+            <label>Provider Name</label>
+            <input type="text" id="edit-prov-name" required>
+        </div>
+        <div class="form-group">
+            <label>Base URL</label>
+            <input type="url" id="edit-prov-url" required>
+        </div>
+        <div class="modal-actions">
+            <button class="btn btn-outline" onclick="closeEditProviderModal()" style="height: 40px;">Cancel</button>
+            <button class="btn btn-dark" onclick="saveEditProvider()">Save Changes</button>
+        </div>
+    </div>
+</div>
+
+<!-- ===== EDIT PROXY MODAL ===== -->
+<div class="modal-overlay" id="edit-proxy-modal">
+    <div class="modal">
+        <h2>Edit Proxy</h2>
+        <input type="hidden" id="edit-proxy-acc-id">
+        <div class="form-group">
+            <label>Proxy URL</label>
+            <input type="text" id="edit-proxy-url" placeholder="e.g. http://user:pass@proxy:8080">
+        </div>
+        <div style="font-size:12px;color:var(--muted);margin-top:-8px;">Leave empty to remove proxy</div>
+        <div class="modal-actions">
+            <button class="btn btn-outline" onclick="closeEditProxyModal()" style="height:40px;">Cancel</button>
+            <button class="btn btn-dark" onclick="saveEditProxy()">Save</button>
+        </div>
+    </div>
+</div>
+
+<!-- Toast -->
+<div class="toast" id="toast"></div>
+
+<script>
+    // ===== NAVIGATION =====
+    document.querySelectorAll('.sidebar-nav a').forEach(link => {
+        link.addEventListener('click', function(e) {
+            e.preventDefault();
+            const sectionName = this.dataset.section;
+            document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
+            document.getElementById(sectionName + '-section').classList.add('active');
+            document.querySelectorAll('.sidebar-nav a').forEach(l => l.classList.remove('active'));
+            this.classList.add('active');
+            window.location.hash = sectionName;
+            if (sectionName === 'accounts') loadAccounts();
+            if (sectionName === 'routes') loadRoutes();
+        });
+    });
+
+    // Restore section from hash
+    const hash = window.location.hash.replace('#', '');
+    if (hash) {
+        const link = document.querySelector(`[data-section="${hash}"]`);
+        if (link) link.click();
+    }
+
+    // ===== TOAST =====
+    function showToast(msg, isError) {
+        const t = document.getElementById('toast');
+        t.textContent = msg;
+        t.className = 'toast ' + (isError ? 'error' : '') + ' show';
+        clearTimeout(t._timeout);
+        t._timeout = setTimeout(() => { t.classList.remove('show'); }, 2500);
+    }
+
+    // ===== API HELPER =====
+    async function apiCall(method, url, body) {
+        const opts = { method, headers: { 'Content-Type': 'application/json' } };
+        if (body) opts.body = JSON.stringify(body);
+        const res = await fetch(url, opts);
+        if (!res.ok) {
+            const text = await res.text();
+            throw new Error(text);
+        }
+        return res.json();
+    }
+
+    // ===== PROVIDERS =====
+    async function loadProviders() {
+        const data = await apiCall('GET', '/admin/api/providers');
+        const tb = document.getElementById('providers-tbody');
+        if (!tb) return;
+        tb.innerHTML = '';
+        data.forEach(p => {
+            tb.innerHTML += `<tr>
+                <td class="name-cell">${esc(p.name)}</td>
+                <td><code>${esc(p.base_url)}</code></td>
+                <td style="white-space:nowrap;display:flex;gap:8px;">
+                    <button class="btn btn-outline" onclick="openEditProviderModal(${p.id}, '${esc(p.name)}', '${esc(p.base_url)}')">Edit</button>
+                    <button class="btn btn-danger" onclick="deleteProvider(${p.id})">Delete</button>
+                </td>
+            </tr>`;
+        });
+    }
+
+    async function createProvider(e) {
+        e.preventDefault();
+        try {
+            await apiCall('POST', '/admin/api/providers', {
+                name: document.getElementById('prov-name').value,
+                base_url: document.getElementById('prov-url').value
+            });
+            e.target.reset();
+            showToast('Provider added');
+            loadProviders();
+            loadAccounts();
+            loadRoutes();
+        } catch (err) { showToast('Error: ' + err.message, true); }
+    }
+
+    async function deleteProvider(id) {
+        if (!confirm('Delete this provider? This will also remove it from any linked accounts.')) return;
+        await apiCall('DELETE', `/admin/api/providers/${id}`);
+        showToast('Provider deleted');
+        loadProviders();
+        loadAccounts();
+        loadRoutes();
+    }
+
+    // Edit Provider Modal
+    function openEditProviderModal(id, name, url) {
+        document.getElementById('edit-prov-id').value = id;
+        document.getElementById('edit-prov-name').value = name;
+        document.getElementById('edit-prov-url').value = url;
+        document.getElementById('edit-provider-modal').classList.add('active');
+    }
+
+    function closeEditProviderModal() {
+        document.getElementById('edit-provider-modal').classList.remove('active');
+    }
+
+    async function saveEditProvider() {
+        const id = document.getElementById('edit-prov-id').value;
+        const data = {
+            name: document.getElementById('edit-prov-name').value,
+            base_url: document.getElementById('edit-prov-url').value
+        };
+        try {
+            await apiCall('PUT', `/admin/api/providers/${id}`, data);
+            closeEditProviderModal();
+            showToast('Provider updated');
+            loadProviders();
+            loadAccounts();
+            loadRoutes();
+        } catch (err) { showToast('Error: ' + err.message, true); }
+    }
+
+    // ===== ACCOUNTS =====
+    async function loadAccounts() {
+        const accounts = await apiCall('GET', '/admin/api/accounts');
+        const providers = await apiCall('GET', '/admin/api/providers');
+        const container = document.getElementById('accounts-list');
+        if (!container) return;
+
+        if (accounts.length === 0) {
+            container.innerHTML = '<p style="color: var(--muted-soft); font-size: 14px; padding: var(--spacing-lg) 0;">No accounts yet. Add your first account above.</p>';
+            return;
+        }
+
+        container.innerHTML = accounts.map(a => {
+            const ap = (a.account_providers && a.account_providers.length > 0) ? a.account_providers[0] : null;
+
+            return `
+            <div class="account-card">
+                <div class="acct-top">
+                    <div class="acct-name-col">
+                        <div class="account-name">${esc(a.name)}</div>
+                        <div class="acct-proxy-row">
+                            <span class="acct-proxy-label">Proxy:</span>
+                            ${a.proxy_url
+                                ? `<code class="acct-proxy-val">${esc(a.proxy_url)}</code>`
+                                : `<span class="acct-proxy-empty">No proxy</span>`}
+                            <button class="btn btn-outline" style="height:24px;padding:2px 8px;font-size:11px;" onclick="editProxy(${a.id},'${esc(a.proxy_url || '')}')">Change</button>
+                        </div>
+                    </div>
+                    <button class="btn btn-danger" onclick="deleteAccount(${a.id})">Delete</button>
+                </div>
+                <div class="acct-divider"></div>
+                <div class="acct-provider-area">
+                    <div class="section-label">Linked Provider &amp; API Key</div>
+                    <div class="acct-link-row">
+                        <div class="acct-field" style="flex:1;">
+                            <label>Provider</label>
+                            <div class="acct-select-wrap">
+                                <select id="ap-provider-${a.id}" style="height:36px;font-size:14px;font-weight:500;border:none;background:transparent;width:100%;cursor:pointer;appearance:none;padding-right:24px;color:var(--ink);">
+                                    <option value="">—</option>
+                                    ${providers.map(p => `<option value="${p.id}" ${ap && p.id === ap.provider_id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}
+                                </select>
+                                <span style="position:absolute;right:12px;top:50%;transform:translateY(-50%);pointer-events:none;font-size:12px;color:var(--muted);">▾</span>
+                            </div>
+                        </div>
+                        <div class="acct-field" style="flex:3;">
+                            <label>API Key</label>
+                            <input type="text" id="ap-key-${a.id}" value="${esc(ap ? ap.api_key : '')}"
+                                placeholder="Paste API key..."
+                                style="height:36px;font-size:13px;font-family:var(--font-mono);">
+                        </div>
+                        <button class="btn" style="background:var(--ink);color:var(--canvas);height:36px;padding:0 20px;font-size:13px;font-weight:500;white-space:nowrap;" onclick="saveProvider(${a.id})">Update</button>
+                    </div>
+                </div>
+            </div>`;
+        }).join('');
+    }
+
+    async function createAccount(e) {
+        e.preventDefault();
+        try {
+            await apiCall('POST', '/admin/api/accounts', {
+                name: document.getElementById('acc-name').value,
+                proxy_url: document.getElementById('acc-proxy').value || null
+            });
+            e.target.reset();
+            showToast('Account added');
+            loadAccounts();
+            loadRoutes();
+        } catch (err) { showToast('Error: ' + err.message, true); }
+    }
+
+    async function deleteAccount(id) {
+        if (!confirm('Delete this account? This will also remove all linked keys and routes.')) return;
+        await apiCall('DELETE', `/admin/api/accounts/${id}`);
+        showToast('Account deleted');
+        loadAccounts();
+        loadRoutes();
+    }
+
+    // Proxy modal
+    function editProxy(accountId, currentProxy) {
+        document.getElementById('edit-proxy-acc-id').value = accountId;
+        document.getElementById('edit-proxy-url').value = currentProxy || '';
+        document.getElementById('edit-proxy-modal').classList.add('active');
+    }
+
+    function closeEditProxyModal() {
+        document.getElementById('edit-proxy-modal').classList.remove('active');
+    }
+
+    async function saveEditProxy() {
+        const id = document.getElementById('edit-proxy-acc-id').value;
+        const proxyUrl = document.getElementById('edit-proxy-url').value;
+        try {
+            const accounts = await apiCall('GET', '/admin/api/accounts');
+            const acc = accounts.find(a => a.id === parseInt(id));
+            if (acc) {
+                await apiCall('PUT', '/admin/api/accounts/' + id, {
+                    name: acc.name,
+                    proxy_url: proxyUrl || null
+                });
+            }
+            closeEditProxyModal();
+            showToast('Proxy updated');
+            loadAccounts();
+            loadRoutes();
+        } catch (err) { showToast('Error: ' + err.message, true); }
+    }
+
+    // Save provider + key
+    async function saveProvider(accountId) {
+        const providerId = parseInt(document.getElementById('ap-provider-' + accountId).value) || null;
+        const apiKey = document.getElementById('ap-key-' + accountId).value;
+        if (!providerId) { showToast('Select a provider', true); return; }
+        if (!apiKey) { showToast('Enter an API key', true); return; }
+        try {
+            await apiCall('POST', '/admin/api/account_providers', {
+                account_id: accountId,
+                provider_id: providerId,
+                api_key: apiKey
+            });
+            showToast('Provider updated');
+            loadAccounts();
+            loadRoutes();
+        } catch (err) { showToast('Error: ' + err.message, true); }
+    }
+
+    async function unlinkProvider(accountId) {
+        if (!confirm('Unlink the provider from this account?')) return;
+        const accounts = await apiCall('GET', '/admin/api/accounts');
+        const acc = accounts.find(a => a.id === accountId);
+        const ap = acc && acc.account_providers && acc.account_providers.length > 0 ? acc.account_providers[0] : null;
+        if (ap) {
+            await apiCall('DELETE', `/admin/api/account_providers/${ap.id}`);
+            showToast('Provider unlinked');
+            loadAccounts();
+            loadRoutes();
+        }
+    }
+
+    // ===== ROUTES (ACCESS KEYS) =====
+    async function loadRoutes() {
+        const keys = await apiCall('GET', '/admin/api/access_keys');
+        const container = document.getElementById('routes-table-container');
+        const sel = document.getElementById('ak-ap');
+        if (!container || !sel) return;
+
+        // Build dropdown
+        const apData = await apiCall('GET', '/admin/api/account_providers');
+        sel.innerHTML = '<option value="">Select Account → Provider...</option>';
+        apData.forEach(ap => {
+            sel.innerHTML += `<option value="${ap.id}">${esc(ap.account_name)} → ${esc(ap.provider_name)}</option>`;
+        });
+
+        if (keys.length === 0) {
+            container.innerHTML = '<p style="color: var(--muted-soft); font-size: 14px; padding: var(--spacing-lg) 0;">No access keys yet. Generate your first key above.</p>';
+            return;
+        }
+
+        const baseEndpoint = window.location.origin + '/v1/';
+
+        container.innerHTML = `
+        <div class="table-card" style="margin-top: var(--spacing-lg);">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Name</th>
+                        <th>Client Key (Bearer)</th>
+                        <th>Endpoint</th>
+                        <th>Routes To</th>
+                        <th style="width: 80px;">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    ${keys.map(k => `
+                    <tr>
+                        <td class="name-cell">${esc(k.name)}</td>
+                        <td><code>${esc(k.key)}</code></td>
+                        <td><code class="endpoint-url">${esc(baseEndpoint)}</code></td>
+                        <td>${esc(k.account_name)} <span style="color:var(--muted);">→</span> <span class="provider-badge">${esc(k.provider_name)}</span></td>
+                        <td><button class="btn btn-danger" onclick="deleteAccessKey(${k.id})">Delete</button></td>
+                    </tr>`).join('')}
+                </tbody>
+            </table>
+        </div>`;
+    }
+
+    async function createAccessKey(e) {
+        e.preventDefault();
+        const apId = parseInt(document.getElementById('ak-ap').value);
+        if (!apId) { showToast('Select an Account → Provider route', true); return; }
+        try {
+            const res = await apiCall('POST', '/admin/api/access_keys', {
+                name: document.getElementById('ak-name').value,
+                account_provider_id: apId
+            });
+            showToast('Key generated: ' + res.key);
+            e.target.reset();
+            loadRoutes();
+        } catch (err) { showToast('Error: ' + err.message, true); }
+    }
+
+    async function deleteAccessKey(id) {
+        if (!confirm('Delete this access key? It will stop working immediately.')) return;
+        await apiCall('DELETE', `/admin/api/access_keys/${id}`);
+        showToast('Access key deleted');
+        loadRoutes();
+    }
+
+    // ===== HELPERS =====
+    function esc(s) {
+        if (!s) return '';
+        return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+
+    // ===== CLOSE MODALS ON OVERLAY CLICK =====
+    document.querySelectorAll('.modal-overlay').forEach(overlay => {
+        overlay.addEventListener('click', function(e) {
+            if (e.target === this) {
+                this.classList.remove('active');
+            }
+        });
+    });
+
+    // ===== INIT =====
+    loadProviders();
+</script>
+{% endblock %}

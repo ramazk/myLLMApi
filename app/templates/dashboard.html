@@ -1,0 +1,210 @@
+{% extends "base.html" %}
+
+{% block layout %}
+<div class="sidebar">
+    <h2>myllmapi</h2>
+    <a href="#dashboard" onclick="showSection('dashboard')">Dashboard</a>
+    <a href="#providers" onclick="showSection('providers')">Providers</a>
+    <a href="#accounts" onclick="showSection('accounts')">Accounts</a>
+    <a href="#routes" onclick="showSection('routes')">Routes (Access Keys)</a>
+    <div style="flex-grow: 1;"></div>
+    <a href="/admin/logout" style="color: var(--danger)">Logout</a>
+</div>
+
+<div class="main-content">
+    <!-- DASHBOARD -->
+    <div id="dashboard-section" class="section glass-panel">
+        <h1>Dashboard</h1>
+        <p>Welcome to myllmapi admin panel.</p>
+        <div class="flex" style="gap: 2rem; margin-top: 2rem;">
+            <div class="glass-panel" style="flex:1; text-align: center;">
+                <h3>Providers</h3>
+                <h1 style="font-size: 3rem; margin: 1rem 0; color: var(--primary)">{{ providers|length }}</h1>
+            </div>
+            <div class="glass-panel" style="flex:1; text-align: center;">
+                <h3>Accounts</h3>
+                <h1 style="font-size: 3rem; margin: 1rem 0; color: var(--primary)">{{ accounts|length }}</h1>
+            </div>
+        </div>
+    </div>
+
+    <!-- PROVIDERS -->
+    <div id="providers-section" class="section glass-panel" style="display: none;">
+        <div class="flex justify-between items-center">
+            <h1>Providers</h1>
+        </div>
+        <form id="form-provider" onsubmit="createProvider(event)" class="flex" style="margin-top: 1rem;">
+            <input type="text" id="prov-name" placeholder="Name (e.g. OpenRouter)" required>
+            <input type="url" id="prov-url" placeholder="Base URL (e.g. https://openrouter.ai/api/v1)" required>
+            <button type="submit">Add Provider</button>
+        </form>
+        <table>
+            <thead><tr><th>ID</th><th>Name</th><th>Base URL</th><th>Actions</th></tr></thead>
+            <tbody id="providers-tbody"></tbody>
+        </table>
+    </div>
+
+    <!-- ACCOUNTS -->
+    <div id="accounts-section" class="section glass-panel" style="display: none;">
+        <h1>Accounts</h1>
+        <form id="form-account" onsubmit="createAccount(event)" class="flex" style="margin-top: 1rem;">
+            <input type="text" id="acc-name" placeholder="Account Name (e.g. Account 3)" required>
+            <input type="text" id="acc-proxy" placeholder="Proxy URL (optional, e.g. http://user:pass@proxy:8080)">
+            <button type="submit">Add Account</button>
+        </form>
+        
+        <h2 style="margin-top: 3rem;">Link API Key to Account</h2>
+        <form id="form-ap" onsubmit="linkAccountProvider(event)" class="flex" style="margin-top: 1rem;">
+            <select id="ap-account" required><option value="">Select Account</option></select>
+            <select id="ap-provider" required><option value="">Select Provider</option></select>
+            <input type="password" id="ap-key" placeholder="API Key" required>
+            <button type="submit">Link Key</button>
+        </form>
+
+        <h2 style="margin-top: 3rem;">Accounts List</h2>
+        <table>
+            <thead><tr><th>Account Name</th><th>Proxy</th><th>Linked Providers</th><th>Actions</th></tr></thead>
+            <tbody id="accounts-tbody"></tbody>
+        </table>
+    </div>
+
+    <!-- ROUTES (ACCESS KEYS) -->
+    <div id="routes-section" class="section glass-panel" style="display: none;">
+        <h1>Routes (Access Keys)</h1>
+        <p>Generate a new API key that clients will use. Select which Account+Provider this key will route to.</p>
+        <form id="form-ak" onsubmit="createAccessKey(event)" class="flex" style="margin-top: 1rem;">
+            <input type="text" id="ak-name" placeholder="Key Name (e.g. Client App 1)" required>
+            <select id="ak-ap" required><option value="">Select Account -> Provider</option></select>
+            <button type="submit">Generate Key</button>
+        </form>
+        <table>
+            <thead><tr><th>Name</th><th>Client Key (Use as Bearer)</th><th>Routes To</th><th>Actions</th></tr></thead>
+            <tbody id="keys-tbody"></tbody>
+        </table>
+    </div>
+</div>
+
+<script>
+    function showSection(id) {
+        document.querySelectorAll('.section').forEach(s => s.style.display = 'none');
+        document.getElementById(id + '-section').style.display = 'block';
+    }
+
+    if (window.location.hash) {
+        showSection(window.location.hash.replace('#', ''));
+    }
+
+    async function apiCall(method, url, body=null) {
+        const opts = { method, headers: {'Content-Type': 'application/json'} };
+        if (body) opts.body = JSON.stringify(body);
+        const res = await fetch(url, opts);
+        if(!res.ok) alert("Error: " + await res.text());
+        return res.json();
+    }
+
+    // PROVIDERS
+    async function loadProviders() {
+        const data = await apiCall('GET', '/admin/api/providers');
+        const tb = document.getElementById('providers-tbody');
+        tb.innerHTML = '';
+        const sel = document.getElementById('ap-provider');
+        sel.innerHTML = '<option value="">Select Provider</option>';
+        
+        data.forEach(p => {
+            tb.innerHTML += `<tr><td>${p.id}</td><td>${p.name}</td><td>${p.base_url}</td>
+            <td><button class="danger" onclick="deleteProvider(${p.id})">Delete</button></td></tr>`;
+            sel.innerHTML += `<option value="${p.id}">${p.name}</option>`;
+        });
+    }
+    async function createProvider(e) {
+        e.preventDefault();
+        await apiCall('POST', '/admin/api/providers', {
+            name: document.getElementById('prov-name').value,
+            base_url: document.getElementById('prov-url').value
+        });
+        loadProviders(); e.target.reset();
+    }
+    async function deleteProvider(id) {
+        if(confirm('Delete provider?')) { await apiCall('DELETE', `/admin/api/providers/${id}`); loadProviders(); }
+    }
+
+    // ACCOUNTS
+    async function loadAccounts() {
+        const data = await apiCall('GET', '/admin/api/accounts');
+        const tb = document.getElementById('accounts-tbody');
+        tb.innerHTML = '';
+        const sel = document.getElementById('ap-account');
+        sel.innerHTML = '<option value="">Select Account</option>';
+        
+        data.forEach(a => {
+            const links = a.account_providers.map(ap => `Provider ${ap.provider_id}`).join(', ');
+            tb.innerHTML += `<tr><td>${a.name}</td><td>${a.proxy_url || 'None'}</td><td>${links}</td>
+            <td><button class="danger" onclick="deleteAccount(${a.id})">Delete</button></td></tr>`;
+            sel.innerHTML += `<option value="${a.id}">${a.name}</option>`;
+        });
+    }
+    async function createAccount(e) {
+        e.preventDefault();
+        await apiCall('POST', '/admin/api/accounts', {
+            name: document.getElementById('acc-name').value,
+            proxy_url: document.getElementById('acc-proxy').value
+        });
+        loadAccounts(); e.target.reset();
+    }
+    async function deleteAccount(id) {
+        if(confirm('Delete account?')) { await apiCall('DELETE', `/admin/api/accounts/${id}`); loadAccounts(); loadRoutes(); }
+    }
+
+    // LINK ACCOUNT+PROVIDER
+    async function linkAccountProvider(e) {
+        e.preventDefault();
+        await apiCall('POST', '/admin/api/account_providers', {
+            account_id: parseInt(document.getElementById('ap-account').value),
+            provider_id: parseInt(document.getElementById('ap-provider').value),
+            api_key: document.getElementById('ap-key').value
+        });
+        alert('Linked successfully!');
+        e.target.reset();
+        loadAccounts(); loadRoutes();
+    }
+
+    // ROUTES (ACCESS KEYS)
+    async function loadRoutes() {
+        const keys = await apiCall('GET', '/admin/api/access_keys');
+        const tb = document.getElementById('keys-tbody');
+        tb.innerHTML = '';
+        keys.forEach(k => {
+            tb.innerHTML += `<tr><td>${k.name}</td><td><code>${k.key}</code></td>
+            <td>${k.account} ➔ ${k.provider}</td>
+            <td><button class="danger" onclick="deleteAccessKey(${k.id})">Delete</button></td></tr>`;
+        });
+
+        // Also reload the dropdown for creating routes
+        const accounts = await apiCall('GET', '/admin/api/accounts');
+        const sel = document.getElementById('ak-ap');
+        sel.innerHTML = '<option value="">Select Account -> Provider</option>';
+        accounts.forEach(a => {
+            a.account_providers.forEach(ap => {
+                sel.innerHTML += `<option value="${ap.id}">${a.name} ➔ Provider ID ${ap.provider_id}</option>`;
+            });
+        });
+    }
+    async function createAccessKey(e) {
+        e.preventDefault();
+        const res = await apiCall('POST', '/admin/api/access_keys', {
+            name: document.getElementById('ak-name').value,
+            account_provider_id: parseInt(document.getElementById('ak-ap').value)
+        });
+        alert("Created Key: " + res.key);
+        loadRoutes(); e.target.reset();
+    }
+    async function deleteAccessKey(id) {
+        if(confirm('Delete key?')) { await apiCall('DELETE', `/admin/api/access_keys/${id}`); loadRoutes(); }
+    }
+
+    // Init
+    loadProviders();
+    loadAccounts();
+    loadRoutes();
+</script>
+{% endblock %}

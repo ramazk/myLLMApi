@@ -1,0 +1,12 @@
+# macOS
+.DS_Store
+
+__pycache__
+.pytest_cache/
+.claude/
+
+docs/
+.env
+
+*.db
+poetry.lock
